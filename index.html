@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EduCode Docs (Client-Side)</title>
+    <style>
+        :root {
+            --primary: #667eea;
+            --secondary: #764ba2;
+            --bg: #f4f7f6;
+            --text: #333;
+            --code-bg: #2d2d2d;
+            --code-text: #f8f8f2;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            height: 90vh;
+        }
+
+        @media (max-width: 768px) {
+            .container { grid-template-columns: 1fr; height: auto; }
+        }
+
+        .panel {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        h1 { margin-top: 0; color: var(--primary); font-size: 1.5rem; }
+        h2 { font-size: 1.2rem; margin-bottom: 10px; color: var(--secondary); }
+
+        textarea {
+            flex-grow: 1;
+            width: 100%;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 15px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 14px;
+            resize: none;
+            background: #fafafa;
+        }
+
+        textarea:focus { outline: 2px solid var(--primary); border-color: transparent; }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: transform 0.1s;
+        }
+
+        button:active { transform: scale(0.98); }
+
+        .btn-primary { background: linear-gradient(135deg, var(--primary), var(--secondary)); color: white; }
+        .btn-outline { background: transparent; border: 2px solid var(--primary); color: var(--primary); }
+
+        #output {
+            flex-grow: 1;
+            overflow-y: auto;
+            background: #fff;
+            border: 1px solid #eee;
+            border-radius: 8px;
+            padding: 20px;
+            white-space: pre-wrap;
+            font-family: 'Consolas', monospace;
+            font-size: 13px;
+        }
+
+        /* Markdown Styles Simulation */
+        .md-h1 { font-size: 1.8em; font-weight: bold; margin-bottom: 10px; border-bottom: 2px solid #eee; padding-bottom: 5px; }
+        .md-h2 { font-size: 1.4em; font-weight: bold; margin-top: 20px; margin-bottom: 10px; color: var(--secondary); }
+        .md-code { background: #f0f0f0; padding: 2px 5px; border-radius: 4px; font-family: monospace; color: #d63384; }
+        .md-block-code { background: var(--code-bg); color: var(--code-text); padding: 15px; border-radius: 8px; overflow-x: auto; margin: 10px 0; }
+        .md-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+        .md-table th, .md-table td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        .md-table th { background-color: #f8f9fa; }
+        .md-warning { color: #856404; background-color: #fff3cd; padding: 10px; border-left: 4px solid #ffc107; margin: 10px 0; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Left Panel: Input -->
+    <div class="panel">
+        <h1>🐍 EduCode Parser (JS Version)</h1>
+        <p>Вставьте Python-код. Анализ происходит мгновенно в вашем браузере.</p>
+        <textarea id="codeInput" placeholder="def hello(name):&#10;    return f'Hi {name}'"></textarea>
+        <div class="controls">
+            <button class="btn-primary" onclick="generateDocs()">⚡ Сгенерировать</button>
+            <button class="btn-outline" onclick="loadExample()">📄 Пример</button>
+            <button class="btn-outline" onclick="clearAll()">🗑️ Очистить</button>
+        </div>
+    </div>
+
+    <!-- Right Panel: Output -->
+    <div class="panel">
+        <h2>📑 Документация</h2>
+        <div id="output">Здесь появится результат...</div>
+        <div class="controls">
+            <button class="btn-primary" onclick="copyToClipboard()">📋 Копировать Markdown</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- ЛОГИКА ПАРСЕРА НА JAVASCRIPT ---
+
+    function parsePythonCode(code) {
+        const lines = code.split('\n');
+        const functions = [];
+        let currentFunc = null;
+        let indentLevel = 0;
+
+        // Регулярные выражения для поиска сигнатур
+        // Ищет: def name(args): или def name(args) -> type:
+        const funcRegex = /^\s*def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\((.*?)\)\s*(->\s*([a-zA-Z0-9_\[\],\s]+))?\s*:/;
+        
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            const match = line.match(funcRegex);
+
+            if (match) {
+                // Если нашли новую функцию, сохраняем предыдущую
+                if (currentFunc) {
+                    functions.push(finalizeFunction(currentFunc));
+                }
+
+                const name = match[1];
+                const argsRaw = match[2];
+                const returnType = match[4] ? match[4].trim() : 'Any';
+
+                currentFunc = {
+                    name: name,
+                    description: "",
+                    params: [],
+                    returns: returnType,
+                    startLine: i + 1,
+                    rawArgs: argsRaw,
+                    docstringLines: []
+                };
+                
+                // Парсим аргументы
+                currentFunc.params = parseArguments(argsRaw);
+            } else if (currentFunc) {
+                // Если мы внутри функции
+                const trimmed = line.trim();
+                
+                // Простая проверка выхода из функции по отступам (для MVP упрощено)
+                // В реальном парсере нужно считать отступы точнее
+                if (trimmed && !line.startsWith(' ') && !line.startsWith('\t') && !trimmed.startsWith('#')) {
+                     // Если строка не имеет отступа и не комментарий, возможно функция закончилась
+                     // Но лучше полагаться на поиск следующего def
+                }
+
+                // Сбор Docstring
+                if (trimmed.startsWith('"""') || trimmed.startsWith("'''")) {
+                    // Начало многострочного комментария
+                    currentFunc.docstringLines.push(trimmed.replace(/['"]{3}/g, ''));
+                    // Тут нужна более сложная логика для закрытия кавычек, 
+                    // для MVP считаем, что docstring занимает 1-3 строки сразу после def
+                } else if (currentFunc.docstringLines.length === 0 && trimmed.startsWith('#')) {
+                     // Однострочный комментарий как описание
+                     currentFunc.description = trimmed.substring(1).trim();
+                } else if (currentFunc.docstringLines.length > 0) {
+                    currentFunc.docstringLines.push(trimmed);
+                }
+            }
+        }
+
+        // Не забываем последнюю функцию
+        if (currentFunc) {
+            functions.push(finalizeFunction(currentFunc));
+        }
+
+        return functions;
+    }
+
+    function parseArguments(argsString) {
+        if (!argsString.trim()) return [];
+        
+        // Разбиваем по запятой, но учитываем, что внутри типов могут быть запятые (списки)
+        // Для MVP простое разбиение
+        const parts = argsString.split(',').map(s => s.trim()).filter(s => s);
+        
+        return parts.map(part => {
+            // Удаляем self
+            if (part === 'self') return null;
+
+            let name = part;
+            let type = 'Any';
+            let defaultVal = null;
+
+            // Проверка на тип: name: type
+            if (part.includes(':')) {
+                const [n, t] = part.split(':');
+                name = n.trim();
+                // Если есть дефолт, он будет дальше
+                if (t.includes('=')) {
+                    const [typePart, defPart] = t.split('=');
+                    type = typePart.trim();
+                    defaultVal = defPart.trim();
+                } else {
+                    type = t.trim();
+                }
+            } 
+            // Проверка на дефолт без типа: name=value
+            else if (part.includes('=')) {
+                const [n, v] = part.split('=');
+                name = n.trim();
+                defaultVal = v.trim();
+            }
+
+            return { name, type, defaultVal };
+        }).filter(p => p !== null);
+    }
+
+    function finalizeFunction(func) {
+        // Обработка docstring
+        let desc = func.description;
+        if (func.docstringLines.length > 0) {
+            // Берем первую значимую строку
+            desc = func.docstringLines.find(l => l.length > 0) || "Нет описания";
+            // Очищаем от кавычек если они остались
+            desc = desc.replace(/['"]{3}/g, '').trim();
+        }
+
+        if (!desc) desc = generateDescriptionFromName(func.name);
+
+        // Генерация примера
+        const exampleArgs = func.params.map(p => {
+            if (p.defaultVal) return `${p.name}=${p.defaultVal}`;
+            return `${p.name}=${getDummyValue(p.type)}`;
+        }).join(', ');
+
+        return {
+            ...func,
+            description: desc,
+            example: `result = ${func.name}(${exampleArgs})`
+        };
+    }
+
+    // --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ---
+
+    function generateDescriptionFromName(name) {
+        if (name.startsWith('get_')) return `Получает ${name.slice(4)}.`;
+        if (name.startsWith('set_')) return `Устанавливает ${name.slice(4)}.`;
+        if (name.startsWith('is_')) return `Проверяет условие ${name.slice(3)}.`;
+        if (name.startsWith('calc_')) return `Вычисляет ${name.slice(5)}.`;
+        return `Функция ${name}.`;
+    }
+
+    function getDummyValue(type) {
+        const t = type.toLowerCase();
+        if (t.includes('int')) return '10';
+        if (t.includes('float')) return '1.5';
+        if (t.includes('str')) return '"text"';
+        if (t.includes('bool')) return 'True';
+        if (t.includes('list')) return '[]';
+        return '...';
+    }
+
+    // --- ГЕНЕРАЦИЯ MARKDOWN ---
+
+    function renderMarkdown(functions) {
+        if (functions.length === 0) return "# Ошибок не найдено, но и функций тоже.\n\nПопробуйте ввести корректный Python-код.";
+
+        let md = `# 📚 Документация модуля\n\nНайдено функций: **${functions.length}**\n\n---\n\n`;
+
+        functions.forEach(f => {
+            md += `## 🔹 \`${f.name}\`\n\n`;
+            md += `${f.description}\n\n`;
+            
+            md += `**Сигнатура:**\n\`\`\`python\ndef ${f.name}(${f.rawArgs})${f.returns !== 'Any' ? ' -> ' + f.returns : ''}:\n\`\`\`\n\n`;
+
+            if (f.params.length > 0) {
+                md += `| Параметр | Тип | По умолчанию |\n|---|---|---|\n`;
+                f.params.forEach(p => {
+                    md += `| \`${p.name}\` | \`${p.type}\` | ${p.defaultVal || 'Обязательный'} |\n`;
+                });
+                md += '\n';
+            }
+
+            md += `**Пример:**\n\`\`\`python\n${f.example}\n\`\`\`\n\n---\n\n`;
+        });
+
+        return md;
+    }
+
+    function renderHTML(md) {
+        // Очень простой конвертер MD в HTML для превью
+        let html = md
+            .replace(/^# (.*$)/gim, '<div class="md-h1">$1</div>')
+            .replace(/^## (.*$)/gim, '<div class="md-h2">$1</div>')
+            .replace(/\*\*(.*)\*\*/gim, '<b>$1</b>')
+            .replace(/`(.*?)`/gim, '<span class="md-code">$1</span>')
+            .replace(/```python\n([\s\S]*?)```/gim, '<div class="md-block-code">$1</div>')
+            .replace(/\|(.*)\|/gim, (match) => {
+                // Простая обработка таблиц требует более сложной логики, 
+                // здесь оставим как есть или упростим
+                return match; 
+            })
+            .replace(/\n/gim, '<br>');
+            
+        // Улучшенная обработка таблиц (базовая)
+        // В рамках MVP оставим текст как есть, так как CSS стилизует pre-wrap
+        
+        return html;
+    }
+
+    // --- UI ФУНКЦИИ ---
+
+    function generateDocs() {
+        const code = document.getElementById('codeInput').value;
+        if (!code.trim()) {
+            alert("Введите код!");
+            return;
+        }
+
+        try {
+            const functions = parsePythonCode(code);
+            const markdown = renderMarkdown(functions);
+            
+            // Показываем и Markdown (в тексте) и HTML (для красоты)
+            // Для простоты выведем отформатированный текст
+            const outputDiv = document.getElementById('output');
+            outputDiv.innerHTML = renderHTML(markdown);
+            
+            // Сохраняем чистый MD в дата-атрибут для копирования
+            outputDiv.dataset.markdown = markdown;
+        } catch (e) {
+            document.getElementById('output').innerText = "Ошибка парсинга: " + e.message;
+        }
+    }
+
+    function loadExample() {
+        const example = `def calculate_area(width: float, height: float) -> float:
+    """
+    Вычисляет площадь прямоугольника.
+    """
+    return width * height
+
+def greet_user(name: str = "Guest"):
+    # Приветствует пользователя
+    print(f"Hello, {name}")
+
+def is_even(number: int) -> bool:
+    return number % 2 == 0`;
+        document.getElementById('codeInput').value = example;
+        generateDocs();
+    }
+
+    function clearAll() {
+        document.getElementById('codeInput').value = '';
+        document.getElementById('output').innerText = 'Здесь появится результат...';
+        delete document.getElementById('output').dataset.markdown;
+    }
+
+    function copyToClipboard() {
+        const md = document.getElementById('output').dataset.markdown;
+        if (md) {
+            navigator.clipboard.writeText(md).then(() => {
+                alert('Markdown скопирован в буфер обмена!');
+            });
+        } else {
+            alert('Сначала сгенерируйте документацию.');
+        }
+    }
+</script>
+
+</body>
+</html>
